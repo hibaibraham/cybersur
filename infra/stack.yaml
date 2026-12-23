@@ -1,0 +1,85 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: CyberSur - une instance EC2 qui sert un LLM (Ollama) et son interface web.
+
+Parameters:
+  RepoUrl:
+    Type: String
+    AllowedPattern: https://github\.com/.+
+    Description: Adresse HTTPS du depot GitHub public.
+  AccessCode:
+    Type: String
+    NoEcho: true
+    MinLength: 6
+    AllowedPattern: "[A-Za-z0-9_-]+"
+    ConstraintDescription: 6 caracteres au moins, lettres, chiffres, tiret ou soulignement.
+    Description: Code demande par l'interface web.
+  InstanceType:
+    Type: String
+    Default: t3.large
+    AllowedValues: [t3.large, m5.large, m7i.large]
+  ModelName:
+    Type: String
+    Default: llama3.2:3b
+  ImageLinux:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  PareFeu:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: CyberSur - HTTP entrant seulement
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+
+  Serveur:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref ImageLinux
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: LabInstanceProfile      # fourni par le Learner Lab
+      SecurityGroupIds: [!GetAtt PareFeu.GroupId]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 30, VolumeType: gp3 }
+      Tags:
+        - { Key: Name, Value: llm-lab }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          exec > /var/log/llm-lab-setup.log 2>&1
+          set -euxo pipefail
+
+          # 1. Docker, Git, et libicu pour l'executeur GitHub
+          dnf install -y docker git libicu
+          systemctl enable --now docker
+          usermod -aG docker ec2-user
+
+          # 2. Docker Compose
+          PLUGINS=/usr/libexec/docker/cli-plugins
+          mkdir -p $PLUGINS
+          curl -fsSL -o $PLUGINS/docker-compose \
+            https://github.com/docker/compose/releases/latest/download/docker-compose-linux-x86_64
+          chmod +x $PLUGINS/docker-compose
+
+          # 3. Code et configuration (set +x : le code d'acces ne va pas dans le journal)
+          git clone ${RepoUrl} /opt/llm
+          cd /opt/llm
+          set +x
+          printf 'MODEL=%s\nACCESS_CODE=%s\nAPP_IMAGE=llm-app:local\n' '${ModelName}' '${AccessCode}' > .env
+          set -x
+          chown -R ec2-user:ec2-user /opt/llm
+          chmod 600 .env
+
+          # 4. Demarrage, puis telechargement du modele
+          docker build -t llm-app:local app
+          docker compose up -d --no-build
+          until docker compose exec -T ollama ollama list; do sleep 2; done
+          docker compose exec -T ollama ollama pull ${ModelName}
+
+Outputs:
+  Url:
+    Description: Adresse du site (change apres chaque arret de l'instance).
+    Value: !Sub http://${Serveur.PublicDnsName}
+  InstanceId:
+    Value: !Ref Serveur
