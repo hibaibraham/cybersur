@@ -1,0 +1,60 @@
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Intégration continue : machine de GitHub, sans accès à AWS.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Installer les dépendances
+        run: pip install -r app/requirements.txt pytest
+      - name: Lancer les tests
+        run: pytest -q
+
+  # Déploiement continu : exécuteur installé sur l'instance, avec les droits de son rôle AWS.
+  deploy:
+    needs: test
+    runs-on: self-hosted
+    concurrency: production
+    env:
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v5
+      - name: Construire et publier l'image dans ECR
+        run: |
+          VERSION=${GITHUB_SHA::7}
+          REGISTRE=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRE"
+          docker build --build-arg APP_VERSION=$VERSION -t "$REGISTRE/llm-app:$VERSION" app
+          docker push "$REGISTRE/llm-app:$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE=$REGISTRE/llm-app:$VERSION" >> "$GITHUB_ENV"
+      - name: Mettre l'application à jour
+        run: |
+          cp docker-compose.yml /opt/llm/docker-compose.yml
+          sed -i "s|^APP_IMAGE=.*|APP_IMAGE=$IMAGE|" /opt/llm/.env
+          cd /opt/llm
+          docker compose up -d --no-build
+      - name: Vérifier la version en service
+        run: |
+          for essai in $(seq 20); do
+            if curl -fs localhost/api/health | grep -q "\"version\":\"$VERSION\""; then
+              echo "Version $VERSION en service"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "La version $VERSION ne répond pas"
+          docker compose -f /opt/llm/docker-compose.yml logs app --tail 30
+          exit 1
