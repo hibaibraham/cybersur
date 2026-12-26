@@ -33,7 +33,7 @@ RAG_K = int(os.environ.get("RAG_K", "3"))
 RAG_SEUIL = float(os.environ.get("RAG_SEUIL", "0.45"))
 
 # Limites contre les requêtes abusives
-MAX_MESSAGES, MAX_CARACTERES = 20, 400000
+MAX_MESSAGES, MAX_CARACTERES = 20, 4000
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
