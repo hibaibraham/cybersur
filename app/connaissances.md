@@ -105,3 +105,7 @@ Gardez toutes les preuves : captures d'écran, numéros, adresses, dates et reç
 Signalez l'arnaque à votre banque, à la plateforme concernée et à la police. Un signalement peut protéger d'autres personnes.
 
 Méfiez-vous de quiconque promet de récupérer votre argent contre des frais : c'est souvent une deuxième arnaque qui vise les victimes.
+
+## Nouveautés
+
+Le quishing est un hameçonnage par code QR : le code mène à un faux site qui vole vos données.
