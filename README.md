@@ -15,3 +15,4 @@ CyberSûr répond en français aux questions sur le hameçonnage, la fraude à l
 | `.github/workflows/` | Le pipeline CI/CD |
 
 Projet pédagogique. En cas de fraude réelle, contactez votre banque et les autorités.
+Réalisé par Hiba Ibraham
