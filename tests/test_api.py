@@ -13,7 +13,7 @@ def test_etat_du_service(client):
 
 def test_page_accueil(client):
     page = client.get("/")
-    assert page.status_code == 200 and "LLM Lab" in page.text
+    assert page.status_code == 200 and "Assistant de" in page.text
 
 
 @pytest.mark.parametrize("entetes", [{}, {"x-access-code": "faux"}])
